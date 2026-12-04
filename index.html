@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>THE OBSERVATION WING</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='black'/><circle cx='8' cy='8' r='4' fill='none' stroke='%234fd08a' stroke-width='1.5'/><circle cx='8' cy='8' r='1.5' fill='%23e2483c'/></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="emblem" viewBox="0 0 100 100">
+    <polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="none" stroke="currentColor" stroke-width="4"/>
+    <polygon points="50,14 81,32 81,68 50,86 19,68 19,32" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/>
+    <path d="M17 50 Q50 21 83 50 Q50 79 17 50 Z" fill="none" stroke="currentColor" stroke-width="3.2"/>
+    <circle cx="50" cy="50" r="11.5" fill="none" stroke="currentColor" stroke-width="3"/>
+    <circle cx="50" cy="50" r="4.6" fill="#e2483c"/>
+  </symbol>
+</svg>
+<div id="app">
+
+  <!-- ============================ HEADER ============================ -->
+  <header id="topbar">
+    <div class="brand">
+      <div class="badge" title="Manager on duty">
+        <img src="assets/people/manager.png" class="px" alt="" />
+        <div class="badge-t"><b>MANAGER</b><span>ID 0331</span></div>
+      </div>
+      <svg class="emblem sm"><use href="#emblem"/></svg>
+      <div class="brand-t">
+        <span class="title">THE OBSERVATION WING</span>
+        <span class="sub"><span class="rec">●REC</span> MANAGER TERMINAL · REV 3.3</span>
+      </div>
+    </div>
+    <div class="status-cluster">
+      <div class="night-chip" id="nightChip">NIGHT 1</div>
+      <div class="clock-block">
+        <div class="clock" id="clock">00:00</div>
+        <div class="shift-bar"><div class="shift-fill" id="shiftFill"></div></div>
+      </div>
+      <div class="tmf-block" id="tmfStatus">
+        <img src="assets/people/tmf.png" class="px tmf-thumb" alt="" />
+        <div>
+          <div class="tmf-label">T.M.F.</div>
+          <div class="tmf-state" id="tmfState">READY</div>
+        </div>
+      </div>
+      <button id="btnPanic" class="panic-btn" title="Emergency stabilization (P)">
+        <span class="p-k">PANIC</span><span class="p-v" id="vPanic">ARMED</span>
+      </button>
+      <button id="soundToggle" class="icon-btn" title="Master sound">🔇</button>
+    </div>
+  </header>
+
+  <!-- ============================ MAIN ============================ -->
+  <main id="stage">
+    <section id="monitor-wrap">
+      <div id="monitor-frame">
+        <canvas id="monitor" width="640" height="480"></canvas>
+        <div class="scanlines"></div>
+        <div class="cam-osd">
+          <span id="osdCam">CAM-01</span>
+          <span id="osdName">DOCTOR INSANE</span>
+          <span id="osdLoc">WARD CORNER</span>
+        </div>
+        <div class="cam-osd-r">
+          <span id="osdState">DORMANT</span>
+        </div>
+        <div id="breachText" class="breach-text"></div>
+      </div>
+    </section>
+
+    <aside id="roster">
+      <h2>CONTAINMENT STATUS</h2>
+      <div id="rosterList"></div>
+    </aside>
+  </main>
+
+  <!-- ====================== CAMERA STRIP ====================== -->
+  <div id="cam-strip"></div>
+
+  <!-- ====================== CONTROL DECK ====================== -->
+  <div id="control-deck">
+    <button class="ctrl" id="btnLights">
+      <span class="ctrl-k">LIGHTS</span><span class="ctrl-v" id="vLights">BRIGHT</span>
+    </button>
+    <button class="ctrl" id="btnAudio">
+      <span class="ctrl-k">AUDIO GAIN</span><span class="ctrl-v" id="vAudio">HIGH</span>
+    </button>
+    <button class="ctrl" id="btnVents">
+      <span class="ctrl-k">VENTS</span><span class="ctrl-v" id="vVents">CLOSED</span>
+    </button>
+    <button class="ctrl act" id="btnLog">
+      <span class="ctrl-k">LOG</span><span class="ctrl-v">RECORD</span>
+    </button>
+    <button class="ctrl danger" id="btnTMF">
+      <span class="ctrl-k">DEPLOY TMF</span><span class="ctrl-v" id="vTMF">— ARMED</span>
+    </button>
+    <button class="ctrl" id="btnHandbook">
+      <span class="ctrl-k">CASE FILES</span><span class="ctrl-v">OPEN</span>
+    </button>
+  </div>
+
+  <!-- ====================== LOG CONSOLE ====================== -->
+  <div id="log-console">
+    <div class="log-head">// OBSERVATION LOG</div>
+    <div id="logFeed"></div>
+  </div>
+
+  <!-- ====================== OVERLAYS ====================== -->
+
+  <!-- OS boot -->
+  <div id="overlay-boot" class="overlay show boot">
+    <div class="boot-screen">
+      <svg class="emblem boot-emblem"><use href="#emblem"/></svg>
+      <pre id="bootText"></pre><span class="cursor">█</span>
+    </div>
+  </div>
+
+  <!-- title / shift-start -->
+  <div id="overlay-title" class="overlay title-screen">
+    <div class="title-wrap">
+      <div class="title-main">
+        <div class="title-head">
+          <svg class="emblem lg"><use href="#emblem"/></svg>
+          <div>
+            <div class="kicker"><span class="rec">●REC</span> OBSERVATION WING TERMINAL · OS v3.31</div>
+            <h1 class="logo">THE OBSERVATION WING</h1>
+            <p class="tag">A Manager's Protocol — six entities, one night shift, no relief.</p>
+          </div>
+        </div>
+        <ul class="brief">
+          <li>Watch six entities. Each has <b>AGITATION</b> and <b>CONTROL</b>.</li>
+          <li>Lights, audio, vents and attention calm them — but their needs <b>conflict</b>.</li>
+          <li>Agitation 100% → <b>breach</b>. Control ≤ 10% → send the <b>TMF</b>.</li>
+          <li>Hold the wing until <b>06:00</b>.</li>
+        </ul>
+        <div class="select-row">
+          <div class="select-label">SELECT NIGHT</div>
+          <div class="chips" id="nightChips"></div>
+        </div>
+        <div class="select-row">
+          <div class="select-label">CLEARANCE / DIFFICULTY</div>
+          <div class="chips" id="diffChips"></div>
+          <div class="select-desc" id="diffDesc"></div>
+        </div>
+        <div class="o-actions">
+          <button id="btnStart" class="big-btn">BEGIN SHIFT ▸</button>
+          <button id="btnReadFirst" class="ghost-btn">CASE FILES</button>
+        </div>
+        <p class="warn">Headphones recommended. Contains flashing imagery and static.</p>
+      </div>
+      <div class="lineup">
+        <div class="lineup-label">SUBJECTS ON THE WING — HOVER TO PROVOKE</div>
+        <div class="lineup-grid" id="lineup"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- case files: handbook / dossiers / personnel -->
+  <div id="overlay-handbook" class="overlay">
+    <div class="o-card files">
+      <div class="tabs">
+        <button class="tab sel" data-tab="book">HANDBOOK</button>
+        <button class="tab" data-tab="dossier">ENTITY DOSSIERS</button>
+        <button class="tab" data-tab="personnel">PERSONNEL</button>
+        <button id="btnCloseBook" class="tab-close">CLOSE ✕</button>
+      </div>
+      <div class="tab-body" data-body="book"><pre id="handbookText"></pre></div>
+      <div class="tab-body hidden" data-body="dossier"><div class="dossier-grid" id="dossierGrid"></div></div>
+      <div class="tab-body hidden" data-body="personnel">
+        <div class="person">
+          <img src="assets/people/manager.png" class="px portrait" alt="The Manager" />
+          <div class="person-t">
+            <h3>THE MANAGER</h3>
+            <div class="meta">PERSONNEL ID 0331 · NIGHT SHIFT · OBSERVATION WING</div>
+            <p>You. The only person on the wing between 00:00 and 06:00. Your headset carries the facility's
+              audio bus; your logs are the only acknowledgment the entities receive. The previous Manager's
+              file is sealed. The badge photo has been replaced twice.</p>
+            <ul class="facts">
+              <li>Authorised: cameras, lighting grid, audio gain, vent array, Log, PANIC, TMF dispatch.</li>
+              <li>Not authorised: leaving the terminal before 06:00.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="person">
+          <img src="assets/people/tmf.png" class="px squad" alt="Tactical Mobile Force" />
+          <div class="person-t">
+            <h3>TACTICAL MOBILE FORCE</h3>
+            <div class="meta">CALLSIGN “LANTERN” · 4 OPERATORS · QUAD-TUBE NVG · WEAPON LIGHTS</div>
+            <p>The facility's private strike team. They do not negotiate, and they cannot win a fair fight.
+              They are effective only against an entity whose <b>CONTROL is at or below 10%</b> — weakened,
+              confused, unstable.</p>
+            <ul class="facts">
+              <li>Control ≤ 10% → target neutralised and re-contained for the rest of the shift.</li>
+              <li>Control &gt; 10% → squad lost. “Operation Failed.” The target is enraged.</li>
+              <li>Either way, the team needs 80 seconds to re-arm.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- end / shift-complete / game-over -->
+  <div id="overlay-end" class="overlay end-screen">
+    <div class="o-card end-card">
+      <img id="endImg" class="px end-img" alt="" />
+      <div class="end-t">
+        <h1 id="endTitle">FACILITY LOST</h1>
+        <p id="endMsg" class="tag"></p>
+        <ul id="endStats" class="brief"></ul>
+        <div class="o-actions">
+          <button id="btnNextNight" class="big-btn" style="display:none">PROCEED TO NEXT NIGHT ▸</button>
+          <button id="btnRestart" class="ghost-btn">RESTART NIGHT</button>
+          <button id="btnToTitle" class="ghost-btn">MAIN TERMINAL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="flash" class="flash"></div>
+
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
