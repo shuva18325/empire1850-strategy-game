@@ -17,7 +17,7 @@
     clock: $('#clock'), shiftFill: $('#shiftFill'), nightChip: $('#nightChip'),
     tmfState: $('#tmfState'),
     osdCam: $('#osdCam'), osdName: $('#osdName'), osdLoc: $('#osdLoc'), osdState: $('#osdState'),
-    breachText: $('#breachText'),
+    breachText: $('#breachText'), monFrame: $('#monitor-frame'),
     roster: $('#rosterList'), strip: $('#cam-strip'),
     vLights: $('#vLights'), vAudio: $('#vAudio'), vVents: $('#vVents'), vTMF: $('#vTMF'),
     btnLights: $('#btnLights'), btnAudio: $('#btnAudio'), btnVents: $('#btnVents'),
@@ -29,22 +29,32 @@
     oTitle: $('#overlay-title'), oBook: $('#overlay-handbook'), oEnd: $('#overlay-end'),
     handbookText: $('#handbookText'),
     nightChips: $('#nightChips'), diffChips: $('#diffChips'), diffDesc: $('#diffDesc'),
-    endTitle: $('#endTitle'), endMsg: $('#endMsg'), endStats: $('#endStats'),
+    endTitle: $('#endTitle'), endMsg: $('#endMsg'), endStats: $('#endStats'), endImg: $('#endImg'),
+    lineup: $('#lineup'), dossierGrid: $('#dossierGrid'),
     btnNextNight: $('#btnNextNight'), btnRestart: $('#btnRestart'), btnToTitle: $('#btnToTitle'),
   };
 
   /* ----------------------------- assets ----------------------------- */
+  function loadImg(src) { const i = new Image(); i.src = src; return i; }
+  function ready(img) { return img && img.complete && img.naturalWidth > 0; }
+
+  // Three frames per entity: calm, shifted pose, agitated.
   const images = {};
-  MONSTERS.forEach((m) => { const i = new Image(); i.src = m.png; images[m.id] = i; });
+  MONSTERS.forEach((m) => {
+    const f = ART.frames(m.id);
+    images[m.id] = { calm: loadImg(f.calm), alt: loadImg(f.alt), agit: loadImg(f.agit) };
+  });
+  const artImg = { tmf: loadImg(ART.tmf), manager: loadImg(ART.manager) };
 
   // Precomputed static-noise tiles (cheap to blit).
+  const NW = 320, NH = 240;
   const NOISE = [];
   (function makeNoise() {
     for (let n = 0; n < 6; n++) {
       const c = document.createElement('canvas');
-      c.width = 120; c.height = 90;
+      c.width = NW; c.height = NH;
       const x = c.getContext('2d');
-      const im = x.createImageData(120, 90);
+      const im = x.createImageData(NW, NH);
       for (let i = 0; i < im.data.length; i += 4) {
         const v = Math.random() * 255;
         im.data[i] = im.data[i + 1] = im.data[i + 2] = v;
@@ -73,6 +83,7 @@
     return MONSTERS.map((def) => ({
       def, agit: rand(6, 16), ctrl: rand(78, 95),
       contained: false, state: 'DORMANT', flags: {},
+      pose: 0, poseShifted: false,
     }));
   }
 
@@ -98,6 +109,7 @@
       panic: { state: 'ready', cd: 0 },
       anomalyTimer: rand(9, 14),
       outage: null,
+      cutscene: null,
       tension: 0,
       result: null,
       driftSeed: Math.random() * 1000,
@@ -213,6 +225,16 @@
       if (e.agit > C.HIGH_AGIT) e.ctrl = clamp(e.ctrl - ((e.agit - C.HIGH_AGIT) / 30) * 2 * dt, 0, 100);
 
       e.state = r.state; e.flags = r.flags;
+
+      // Do not trust stillness: entities shift pose while unobserved.
+      // Doctor Insane always does; the others only sometimes.
+      const unseen = G.unseen[e.def.id];
+      if (unseen === 0) e.poseShifted = false;
+      else if (unseen > 3.5 && !e.poseShifted) {
+        e.poseShifted = true;
+        if (e.def.id === 'doctor_insane' || Math.random() < 0.55) e.pose = 1 - e.pose;
+      }
+
       if (e.agit >= C.CRITICAL_AGIT) anyCritical = true;
       if (e.agit >= C.BREACH_AT) { breach(e); return; }
     }
@@ -241,11 +263,32 @@
   }
 
   /* ----------------------------- rendering ----------------------------- */
+  function drawStatic(ctx, w, h, alpha) {
+    if (alpha <= 0) return;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(pick(NOISE), (Math.random() * 40) | 0, (Math.random() * 30) | 0, 280, 210, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+  }
+
+  function vignette(ctx, w, h, a) {
+    const g = ctx.createRadialGradient(w / 2, h / 2, h * 0.2, w / 2, h / 2, h * 0.78);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }
+
+  function hud(ctx, text, x, y, size, color, align) {
+    ctx.font = `${size}px VT323, "Courier New", monospace`;
+    ctx.textAlign = align || 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(text, x + 2, y + 2);
+    ctx.fillStyle = color; ctx.fillText(text, x, y);
+    ctx.textAlign = 'left';
+  }
+
   function drawSignalLost(ctx, w, h, label) {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
     for (let k = 0; k < 3; k++) {
       ctx.globalAlpha = 0.5;
-      ctx.drawImage(pick(NOISE), 0, 0, 120, 90, 0, 0, w, h);
+      ctx.drawImage(pick(NOISE), 0, 0, NW, NH, 0, 0, w, h);
     }
     ctx.globalAlpha = 1;
     if (label) {
@@ -260,45 +303,48 @@
 
   function drawFeed(ctx, w, h, e, opts) {
     opts = opts || {};
-    const img = images[e.def.id];
-    const agit = e.agit / 100;
-    ctx.clearRect(0, 0, w, h);
+    const set = images[e.def.id];
+    const agit = e.contained ? 0 : e.agit / 100;
+    const sc = w / 640;
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
 
-    if (img.complete && img.naturalWidth) {
-      const iw = img.naturalWidth, ih = img.naturalHeight;
+    const base = e.pose ? set.alt : set.calm;
+    if (ready(base)) {
+      const iw = base.naturalWidth, ih = base.naturalHeight;
       const f = e.flags || {};
-      let z = 1, panY = 0;
-      if (f.approach) z += 0.55 * agit;
-      if (f.staring) { z += 0.6 * agit; panY = -ih * 0.12 * z; }
-      const driftX = f.move ? Math.sin((now() + G.driftSeed) * 0.6) * w * 0.06 : 0;
-
+      const z = 1 + (f.approach ? 0.16 * agit : 0) + (f.staring ? 0.14 * agit : 0);
       const sw = iw / z, sh = ih / z;
       const sx = (iw - sw) / 2;
-      const sy = (ih - sh) / 2 + clamp(panY, -(ih - sh) / 2, (ih - sh) / 2);
-
-      const j = (e.contained ? 0 : agit) * 6;
+      const sy = (ih - sh) / 2 * (f.staring ? 0.3 : 1);
+      const driftX = f.move ? Math.sin((now() + G.driftSeed) * 0.6) * w * 0.02 : 0;
+      const j = agit * (opts.thumb ? 2 : 5);
       const jx = (Math.random() - 0.5) * j + driftX;
       const jy = (Math.random() - 0.5) * j;
+      const blit = (img, dx, dy, a) => {
+        ctx.globalAlpha = a;
+        ctx.drawImage(img, sx, sy, sw, sh, jx + dx, jy + dy, w, h);
+      };
 
-      if (f.halluc) {
-        ctx.globalAlpha = 0.4 + 0.3 * agit;
-        ctx.drawImage(img, sx, sy, sw, sh, jx - 8 * agit, jy, w, h);
-        ctx.globalAlpha = 1;
+      if (f.halluc) blit(base, -12 * agit * sc, 0, 0.3 + 0.25 * agit);
+      blit(base, 0, 0, 1);
+      // Crossfade into the agitated frame as the entity destabilises,
+      // plus rare one-frame subliminal flashes of it on the main monitor.
+      const k = clamp((e.agit - 45) / 35, 0, 1) * (e.contained ? 0 : 1);
+      const subliminal = !opts.thumb && !e.contained && e.agit > 25 && Math.random() < 0.003;
+      if (ready(set.agit) && (k > 0 || subliminal)) blit(set.agit, 0, 0, subliminal ? 0.9 : k);
+      if (f.split && ready(set.agit)) {
+        blit(set.agit, -18 * agit * sc, 6 * sc, 0.28);
+        blit(set.agit, 18 * agit * sc, -6 * sc, 0.28);
       }
-      if (f.split) {
-        ctx.globalAlpha = 0.5;
-        ctx.drawImage(img, sx, sy, sw, sh, jx - 14 * agit, jy + 6, w, h);
-        ctx.drawImage(img, sx, sy, sw, sh, jx + 14 * agit, jy - 6, w, h);
-        ctx.globalAlpha = 1;
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, jx, jy, w, h);
+      ctx.globalAlpha = 1;
 
-      // Glass Man "tap" — torn RGB slice copied from this same feed
-      if (f.approach && agit > 0.55 && Math.random() < 0.4) {
-        const sy2 = Math.random() * h * 0.8, sh2 = 8 + Math.random() * 18;
+      // Glass Man "tap" — torn slice copied from this same feed
+      if (f.approach && agit > 0.55 && Math.random() < 0.35) {
+        const sy2 = Math.random() * h * 0.8, sh2 = (8 + Math.random() * 18) * sc;
         ctx.globalAlpha = 0.6;
-        ctx.drawImage(ctx.canvas, 0, sy2, w, sh2, (Math.random() - 0.5) * 30, sy2, w, sh2);
+        ctx.drawImage(ctx.canvas, 0, sy2, w, sh2, (Math.random() - 0.5) * 30 * sc, sy2, w, sh2);
         ctx.globalAlpha = 1;
       }
     }
@@ -312,34 +358,71 @@
     }
 
     // static
-    const base = opts.thumb ? 0.05 : 0.06;
-    const amt = clamp(base + agit * 0.5 + ((e.flags && e.flags.staticBoost) ? 0.18 : 0), 0, 0.85);
-    ctx.globalAlpha = amt;
-    ctx.drawImage(pick(NOISE), (Math.random() * 40) | 0, (Math.random() * 30) | 0, 80, 60, 0, 0, w, h);
-    ctx.globalAlpha = 1;
-
-    // vignette
-    const g = ctx.createRadialGradient(w / 2, h / 2, h * 0.2, w / 2, h / 2, h * 0.75);
-    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.55)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-
+    const amt = clamp(0.03 + agit * 0.22 + ((e.flags && e.flags.staticBoost) ? 0.08 : 0), 0, 0.5);
+    drawStatic(ctx, w, h, amt);
+    if (!opts.thumb) vignette(ctx, w, h, 0.45);
     if (e.contained) paintRect(ctx, w, h, 'rgba(0,30,15,0.35)');
   }
 
   function paintRect(ctx, w, h, color) { ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); }
+
+  /* --- TMF helmet-cam cutscene, shown on the main monitor --- */
+  function drawCutscene(ctx, w, h) {
+    const cs = G.cutscene, t = cs.t;
+    const target = G.entities[cs.idx];
+    const sq = artImg.tmf;
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+    const u = t < cs.hit ? t / cs.hit : (t - cs.hit) / (cs.dur - cs.hit);
+
+    if (t < cs.hit) {
+      // advance: slow push-in, walking bob, weapon lights flickering
+      if (ready(sq)) {
+        const z = 1 + u * 0.12, iw = sq.naturalWidth, ih = sq.naturalHeight;
+        const sw = iw / z, sh = ih / z, bob = Math.sin(t * 10) * 4;
+        ctx.drawImage(sq, (iw - sw) / 2 + Math.sin(t * 5) * 2, (ih - sh) / 2, sw, sh, 0, bob, w, h);
+      }
+      if (Math.random() < 0.05) paintRect(ctx, w, h, 'rgba(0,0,0,0.55)');
+      drawStatic(ctx, w, h, 0.10);
+      hud(ctx, `EN ROUTE ▸ ${target.def.cam} · ${target.def.name.toUpperCase()}`, 22, h - 64, 30, '#9ff0c4');
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(22, h - 30, w - 44, 10);
+      ctx.fillStyle = '#4fd08a'; ctx.fillRect(22, h - 30, (w - 44) * u, 10);
+    } else if (cs.success) {
+      // contact: target under weapon-light strobe, washing out to green
+      const fr = images[target.def.id].agit;
+      if (ready(fr)) ctx.drawImage(fr, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, w, h);
+      if (u < 0.6 && Math.random() < 0.4) paintRect(ctx, w, h, 'rgba(255,255,235,0.55)');
+      paintRect(ctx, w, h, `rgba(0,70,35,${clamp(u * 0.8, 0, 0.6)})`);
+      drawStatic(ctx, w, h, 0.18);
+      if (u > 0.3) hud(ctx, 'CONTACT ▸ SUBJECT SUBDUED', w / 2, h * 0.16, 40, '#7dffb6', 'center');
+    } else {
+      // squad lost: violent shake, red wash, swallowed by static
+      if (ready(sq)) ctx.drawImage(sq, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, w, h);
+      paintRect(ctx, w, h, 'rgba(130,0,0,0.45)');
+      drawStatic(ctx, w, h, clamp(0.3 + u * 0.8, 0, 1));
+      if (u > 0.25) hud(ctx, 'SQUAD LOST — SIGNAL TERMINATED', w / 2, h * 0.16, 40, '#ff6a5c', 'center');
+    }
+    hud(ctx, 'T.M.F. // LANTERN-1 HELMET CAM', 22, 18, 26, '#c8ffe0');
+    if ((t * 2 | 0) % 2 === 0) hud(ctx, '● REC', w - 22, 18, 26, '#ff5a4c', 'right');
+    vignette(ctx, w, h, 0.55);
+  }
 
   function render() {
     if (!G) return;
     const e = G.entities[G.activeIdx];
     const activeOut = G.outage && G.outage.idx === G.activeIdx;
 
-    if (activeOut) drawSignalLost(mctx, MW, MH, 'SIGNAL LOST');
+    el.monFrame.classList.toggle('cutscene', !!G.cutscene);
+    if (G.cutscene) drawCutscene(mctx, MW, MH);
+    else if (activeOut) drawSignalLost(mctx, MW, MH, 'SIGNAL LOST');
     else drawFeed(mctx, MW, MH, e, {});
 
-    el.osdCam.textContent = e.def.cam;
-    el.osdName.textContent = e.def.name.toUpperCase();
-    el.osdLoc.textContent = e.def.location;
-    el.osdState.textContent = activeOut ? 'SIGNAL LOST' : (e.contained ? 'RE-CONTAINED' : e.state);
+    el.osdCam.textContent = G.cutscene ? 'TMF-1' : e.def.cam;
+    el.osdName.textContent = G.cutscene ? 'TACTICAL MOBILE FORCE' : e.def.name.toUpperCase();
+    el.osdLoc.textContent = G.cutscene ? 'IN TRANSIT' : e.def.location;
+    el.osdState.textContent = G.cutscene ? 'OPERATION LIVE'
+      : activeOut ? 'SIGNAL LOST' : (e.contained ? 'RE-CONTAINED' : e.state);
 
     // thumbnails
     G.entities.forEach((ent, i) => {
@@ -405,8 +488,9 @@
     el.strip.innerHTML = ''; thumbs.length = 0;
     G.entities.forEach((ent, i) => {
       const btn = document.createElement('button'); btn.className = 'cam-thumb';
-      const c = document.createElement('canvas'); c.width = 120; c.height = 90;
-      const label = document.createElement('span'); label.className = 'tlabel'; label.textContent = ent.def.cam;
+      const c = document.createElement('canvas'); c.width = 160; c.height = 120;
+      const label = document.createElement('span'); label.className = 'tlabel';
+      label.innerHTML = `${ent.def.cam} <b>${ent.def.name.toUpperCase()}</b>`;
       const dot = document.createElement('span'); dot.className = 'dot';
       btn.append(c, label, dot);
       btn.addEventListener('click', () => setCam(i));
@@ -440,8 +524,10 @@
   }
 
   /* ----------------------------- actions ----------------------------- */
+  function canAct() { return !!G && G.phase === 'playing' && !G.cutscene; }
+
   function setCam(i) {
-    if (!G || G.phase !== 'playing' || i === G.activeIdx) return;
+    if (!canAct() || i === G.activeIdx) return;
     G.activeIdx = i;
     G.switchTimes.push(now());
     AUDIO.beep(); noiseBlip();
@@ -478,13 +564,28 @@
     entityLog(e);
   }
 
+  // Dispatch plays a short helmet-cam cutscene (simulation frozen), and the
+  // outcome — decided by the target's control at the moment of dispatch —
+  // lands at the moment of contact.
   function deployTMF() {
-    if (G.tmf.state !== 'ready') return;
+    if (G.tmf.state !== 'ready' || G.cutscene) return;
     const e = G.entities[G.activeIdx];
     if (e.contained) { sysLog(`${e.def.name} is already re-contained.`, 'sys'); return; }
     G.tmf.state = 'cooldown'; G.tmf.cd = C.TMF_COOLDOWN; AUDIO.thud(160);
+    G.cutscene = { t: 0, hit: 1.9, dur: 3.4, idx: G.activeIdx, success: e.ctrl <= C.TMF_THRESHOLD, resolved: false };
+    sysLog(`TMF "LANTERN" dispatched to ${e.def.cam} (${e.def.name}). Control at dispatch: ${e.ctrl.toFixed(0)}%.`, 'sys');
+  }
 
-    if (e.ctrl <= C.TMF_THRESHOLD) {
+  function updateCutscene(dt) {
+    const cs = G.cutscene;
+    cs.t += dt;
+    if (!cs.resolved && cs.t >= cs.hit) { cs.resolved = true; resolveTMF(cs); }
+    if (cs.t >= cs.dur) G.cutscene = null;
+  }
+
+  function resolveTMF(cs) {
+    const e = G.entities[cs.idx];
+    if (cs.success) {
       e.contained = true; e.agit = 6; e.ctrl = 88;
       bigFlash('TARGET NEUTRALIZED', true);
       sysLog(`TMF deployed on ${e.def.name}. Operation succeeded. Entity re-contained.`, 'good');
@@ -611,6 +712,13 @@
       (won ? `<li>Entities still stable at clock-out: <b>${stable}</b></li>`
            : `<li>Lost to: <b>${e ? e.def.name : 'containment breach'}</b></li>`);
 
+    // end-screen art: the control room at dawn, or bathed in red with the
+    // entity that broke out shown on the card
+    el.oEnd.classList.toggle('won', won);
+    el.oEnd.classList.toggle('lost', !won);
+    el.endImg.src = won ? ART.manager : (e ? ART.frames(e.def.id).agit : ART.breach);
+    el.endImg.alt = won ? 'The Manager' : (e ? e.def.name : 'Containment breach');
+
     // next-night button
     if (won && !campaignDone) {
       el.btnNextNight.style.display = '';
@@ -626,7 +734,10 @@
   function frame(t) {
     const dt = Math.min((t - last) / 1000, 0.1);
     last = t;
-    if (G && G.phase === 'playing' && !G.paused) simulate(dt);
+    if (G && G.phase === 'playing') {
+      if (G.cutscene) updateCutscene(dt);
+      else if (!G.paused) simulate(dt);
+    }
     if (G) render();
     requestAnimationFrame(frame);
   }
@@ -658,6 +769,49 @@
     el.oEnd.classList.remove('show');
     buildTitleChips();
     el.oTitle.classList.add('show');
+  }
+
+  /* ----------------------------- lineup / case files ----------------------------- */
+  function portrait(m, cls) {
+    const f = ART.frames(m.id);
+    return `<div class="${cls}"><img class="px" src="${f.calm}" alt="${m.name}" loading="lazy">` +
+      `<img class="px agit" src="${f.agit}" alt="" loading="lazy"></div>`;
+  }
+
+  function buildLineup() {
+    el.lineup.innerHTML = '';
+    MONSTERS.forEach((m) => {
+      const d = document.createElement('button');
+      d.className = 'lcard';
+      d.title = `${m.name} — open dossier`;
+      d.innerHTML = portrait(m, 'limg') + `<div class="lname">${m.name}<span>${m.dangerLabel}</span></div>`;
+      d.addEventListener('click', () => openFiles('dossier'));
+      el.lineup.appendChild(d);
+    });
+  }
+
+  function buildDossiers() {
+    el.dossierGrid.innerHTML = '';
+    MONSTERS.forEach((m) => {
+      const d = document.createElement('div');
+      d.className = 'dcard';
+      d.innerHTML = portrait(m, 'dimg') +
+        `<div class="dinfo"><div class="dname">${m.name}</div>` +
+        `<div class="dmeta">${m.cam} · ${m.location} · DANGER ${m.dangerLabel}</div>` +
+        `<p>${m.blurb}</p><div class="dcalm">▸ CALM: ${m.calming}</div></div>`;
+      el.dossierGrid.appendChild(d);
+    });
+  }
+
+  function selectTab(name) {
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('sel', b.dataset.tab === name));
+    document.querySelectorAll('.tab-body').forEach((b) => b.classList.toggle('hidden', b.dataset.body !== name));
+  }
+
+  function openFiles(tab) {
+    if (G && G.phase === 'playing') G.paused = true;
+    selectTab(tab || 'book');
+    el.oBook.classList.add('show');
   }
 
   /* ----------------------------- boot ----------------------------- */
@@ -695,26 +849,29 @@
   }
 
   el.handbookText.textContent = HANDBOOK;
+  buildLineup();
+  buildDossiers();
   el.oBoot.addEventListener('click', finishBoot);
 
   $('#btnStart').addEventListener('click', start);
-  $('#btnReadFirst').addEventListener('click', () => el.oBook.classList.add('show'));
+  $('#btnReadFirst').addEventListener('click', () => openFiles('dossier'));
   $('#btnCloseBook').addEventListener('click', () => {
     el.oBook.classList.remove('show');
     if (G && G.phase === 'playing') G.paused = false;
   });
-  el.btnHandbook.addEventListener('click', () => { if (G && G.phase === 'playing') G.paused = true; el.oBook.classList.add('show'); });
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => selectTab(b.dataset.tab)));
+  el.btnHandbook.addEventListener('click', () => canAct() && openFiles('book'));
 
   el.btnRestart.addEventListener('click', () => { el.oEnd.classList.remove('show'); newGame(G.night, G.diff); AUDIO.setAudioMode(G.controls.audio); });
   el.btnNextNight.addEventListener('click', () => { const n = G.night + 1; el.oEnd.classList.remove('show'); newGame(n, G.diff); AUDIO.setAudioMode(G.controls.audio); });
   el.btnToTitle.addEventListener('click', () => { G = null; showTitle(); });
 
-  el.btnLights.addEventListener('click', () => G && G.phase === 'playing' && cycleLights());
-  el.btnAudio.addEventListener('click', () => G && G.phase === 'playing' && cycleAudio());
-  el.btnVents.addEventListener('click', () => G && G.phase === 'playing' && toggleVents());
-  el.btnLog.addEventListener('click', () => G && G.phase === 'playing' && doLog());
-  el.btnTMF.addEventListener('click', () => G && G.phase === 'playing' && deployTMF());
-  el.btnPanic.addEventListener('click', () => G && G.phase === 'playing' && deployPanic());
+  el.btnLights.addEventListener('click', () => canAct() && cycleLights());
+  el.btnAudio.addEventListener('click', () => canAct() && cycleAudio());
+  el.btnVents.addEventListener('click', () => canAct() && toggleVents());
+  el.btnLog.addEventListener('click', () => canAct() && doLog());
+  el.btnTMF.addEventListener('click', () => canAct() && deployTMF());
+  el.btnPanic.addEventListener('click', () => canAct() && deployPanic());
 
   el.soundToggle.addEventListener('click', () => {
     AUDIO.init(); AUDIO.setMuted(!AUDIO.muted);
@@ -723,7 +880,8 @@
 
   window.addEventListener('keydown', (ev) => {
     if (!bootDone && (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Escape')) { finishBoot(); return; }
-    if (!G || G.phase !== 'playing') return;
+    if (ev.key === 'Escape' && el.oBook.classList.contains('show')) { $('#btnCloseBook').click(); return; }
+    if (!canAct() || el.oBook.classList.contains('show')) return;
     const k = ev.key.toLowerCase();
     if (k >= '1' && k <= '6') setCam(+k - 1);
     else if (k === 'l') cycleLights();
@@ -732,7 +890,7 @@
     else if (k === ' ') { ev.preventDefault(); doLog(); }
     else if (k === 't') deployTMF();
     else if (k === 'p') deployPanic();
-    else if (k === 'h') { G.paused = true; el.oBook.classList.add('show'); }
+    else if (k === 'h') openFiles('book');
   });
 
   // kick off the boot sequence

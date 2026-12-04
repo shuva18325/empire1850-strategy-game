@@ -26,7 +26,7 @@ python3 -m http.server 8099
 ```
 
 Opening `index.html` directly from disk works too, though a local server is
-recommended so the sprite PNGs load cleanly. Headphones recommended — the
+recommended so the artwork loads cleanly. Headphones recommended — the
 ambience, static and alarms are part of the game.
 
 ---
@@ -52,7 +52,7 @@ Every entity destabilises differently and wants a *different* environment.
 | **VENTS** | `CLOSED ⇄ OPEN`. The Locust needs them **OPEN** — but the Listener *hears them run*. |
 | **LOG** | Record an observation on the active camera. Acknowledges the entity and nudges its **Control** back up. |
 | **DEPLOY TMF** | Send the Tactical Mobile Force at the entity on the active camera. |
-| **HANDBOOK** | The in‑universe Manager's Handbook (Rev 3.3). |
+| **CASE FILES** | Handbook (Rev 3.3), entity dossiers and personnel files (the Manager, the TMF). |
 | **PANIC** *(header)* | Emergency wing‑wide stabilization: −26 agitation on every entity, but −9 control on every entity **and** the siren wakes the Listener. 50s cooldown. |
 
 Switching cameras, toggling controls, running vents and the facility alarm all
@@ -94,8 +94,11 @@ entities with the TMF.
 
 ## The six entities
 
-Each entity uses its **own** sprite, recreated as pixel art from the reference
-stills (`assets/monsters/`).
+Each entity has its **own** pixel-art scene, recreated from the reference
+stills, in **three frames**: calm, a shifted pose (they move when you aren't
+watching), and an agitated frame the feed crossfades into as it destabilises
+(`assets/monsters/<id>/`). The Manager, the TMF strike team and the control
+room are painted too (`assets/people/`, `assets/ui/`).
 
 | # | Entity | Danger | Calm it by |
 | - | ------ | ------ | ---------- |
@@ -119,16 +122,21 @@ js/config.js                  tuning, entity metadata, difficulties, nights, boo
 js/rules.js                   per‑entity agitation/control behaviour (the conflicts live here)
 js/audio.js                   procedural Web Audio: hum, static bed, beeps, alarm
 js/game.js                    state, simulation, anomalies, canvas rendering, UI wiring
-assets/monsters/*.png         the six entity sprites (640×480 pixel art)
-tools/generate_sprites.py     regenerates the sprites with Pillow
+assets/monsters/<id>/*.png    calm / alt / agit frames per entity (320×240 pixel art)
+assets/people/*.png           the Manager and the TMF strike team
+assets/ui/*.png               control-room art for the title, game-over and victory screens
+tools/artlib.py               tiny procedural pixel-art renderer (numpy + Pillow)
+tools/generate_art.py         paints every image above
 docs/GAME_DESIGN_DOCUMENT.md  the full design document
 ```
 
-### Regenerating the sprites
+### Regenerating the art
 
 ```bash
-pip install Pillow
-python3 tools/generate_sprites.py   # writes assets/monsters/*.png
+pip install numpy Pillow
+python3 tools/generate_art.py            # everything
+python3 tools/generate_art.py listener   # one subject (doctor, glass, sad, guilt,
+                                         # locust, listener, manager, tmf, room)
 ```
 
 ---

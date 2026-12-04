@@ -93,6 +93,7 @@ A single, shared, elite strike team — the facility's last resort.
 - **Target** = whichever entity is on the active camera.
 - **Control ≤ 10% → OPERATION SUCCEEDS.** The entity is weakened enough to be neutralised and **re-contained for the rest of the shift** (removed as a threat; flagged `RE-CONTAINED`).
 - **Control > 10% → "OPERATION FAILED."** The entity is too aware; the squad is **wiped out instantly**, and the assault *enrages* the target (+14 agitation).
+- Dispatch plays a **helmet-cam cutscene** on the main monitor (simulation frozen): the squad advances, then either subdues the target under weapon-light strobe or is swallowed by static. The outcome is fixed by the target's control **at the moment of dispatch**.
 - After **any** deployment, the TMF enters an **80-second cooldown** (`T.M.F.` panel in the header counts it down). Misuse is punishing: you lose your only re-containment tool for over a minute.
 
 ### 2.4 Camera System
@@ -164,8 +165,11 @@ All entities share two universal rules:
 - **Breach** at Agitation `100`.
 - **TMF**: success at Control `≤ 10%`, failure (squad wiped, +14 agitation) above it.
 
-Each entity uses its **own sprite** (`assets/monsters/`), recreated as pixel
-art from the analog-horror reference stills.
+Each entity has its **own pixel-art scene** (`assets/monsters/<id>/`),
+recreated from the analog-horror reference stills, in three frames: **calm**,
+**alt** (a shifted pose — entities move while unobserved, and Doctor Insane
+always does), and **agit** (the feed crossfades into it from 45% agitation and
+it flashes subliminally on the main monitor).
 
 ---
 
@@ -263,7 +267,10 @@ the title.
 - **SELECT NIGHT** — Night 1 unlocked; Nights 2–3 show 🔒 until earned.
 - **CLEARANCE / DIFFICULTY** — OBSERVER / MANAGER / DIRECTOR, with a live description line.
 
-Buttons: **BEGIN SHIFT** and **READ HANDBOOK**, plus a flashing-imagery/headphones advisory.
+Buttons: **BEGIN SHIFT** and **CASE FILES**, plus a flashing-imagery/headphones advisory. The screen sits over painted control-room art (the Manager, from behind, at a wall of six green CRTs) with a **SUBJECTS ON THE WING** lineup of all six entities — hover a card to provoke it into its agitated frame.
+
+### 4.2b Case Files
+A tabbed terminal (deck button, **H**, or the title screen): **HANDBOOK** (Rev 3.3), **ENTITY DOSSIERS** (portrait, location, danger, behaviour and calming method for each entity; hover to provoke), and **PERSONNEL** (the Manager's file and the TMF "LANTERN" squad file).
 
 ### 4.3 Camera Grid
 The **main monitor** (active feed, 4:3, pixelated) with on-screen display
@@ -287,7 +294,7 @@ Bottom **OBSERVATION LOG** console: timestamped, color-coded scrolling feed
 (system = amber, calm = green, critical = red, **corrupted = glitched red/cyan**).
 
 ### 4.7 Control Deck + Panic
-Six deck buttons — **LIGHTS · AUDIO GAIN · VENTS · LOG · DEPLOY TMF · HANDBOOK** —
+Six deck buttons — **LIGHTS · AUDIO GAIN · VENTS · LOG · DEPLOY TMF · CASE FILES** —
 each showing its current value. The **PANIC** button lives in the header as a
 pulsing red emergency control (separate, deliberate, with its own cooldown).
 
